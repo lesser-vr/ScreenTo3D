@@ -1,4 +1,4 @@
-ScreenTo3D 1.0.1 / Windows x64
+ScreenTo3D 1.0.2 / Windows x64
 ==============================
 
 한국어
@@ -46,7 +46,7 @@ Base와 VDA 엔진도 사용자 GPU에서 생성됩니다. oVDA 연구 모델은
 창을 닫아도 남으며, 약 1MB마다 errors.1.jsonl 한 개를 이전 기록으로 보관합니다.
 기록은 이 앱 폴더에만 저장하며 자동 업로드하지 않습니다.
 패키지의 licenses 폴더와 각 packages/*/LICENSE* 고지를 보존하세요.
-릴리스: https://github.com/lesser-vr/ScreenTo3D/releases/tag/v1.0.1
+릴리스: https://github.com/lesser-vr/ScreenTo3D/releases/tag/v1.0.2
 
 English
 -------
