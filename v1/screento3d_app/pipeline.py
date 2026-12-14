@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -45,6 +46,22 @@ def _run(arguments: list[str], *, media=None) -> subprocess.CompletedProcess:
     with MediaProcesses() as owned:return owned.run(arguments)
 
 
+def _video_input(path):
+    return [_tool("ffmpeg"), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:v:0"]
+
+
+def _decoded_frame_size(path, *, media):
+    # Ask the same decoder as the raw pipe. FFprobe's integer rotation loses
+    # precision near a quarter turn. FFmpeg also owns flips and other transforms.
+    result = _run([*_video_input(path), "-frames:v", "1", "-c:v", "wrapped_avframe",
+                   "-f", "framecrc", "pipe:1"], media=media)
+    size = re.search(r"^#dimensions 0: ([0-9]+)x([0-9]+)$", result.stdout, re.MULTILINE)
+    if result.returncode or size is None:
+        details = result.stderr.strip() or "FFmpeg did not report the rotated frame dimensions."
+        raise RuntimeError(E('E_MEDIA_PROCESS', details=details))
+    return int(size[1]), int(size[2])
+
+
 def probe_video(path: Path, output_codec='h264', stereo_layout='full-sbs', *, media=None) -> dict:
     if output_codec not in OUTPUTS:
         raise ValueError(f'Unknown output codec: {output_codec}')
@@ -63,6 +80,9 @@ def probe_video(path: Path, output_codec='h264', stereo_layout='full-sbs', *, me
     width, height = int(video.get("width", 0)), int(video.get("height", 0))
     if width < 16 or height < 16 or width > 7680 or height > 4320:
         raise ValueError(f"Unsupported video dimensions: {width}x{height}")
+    if (any(data.get("side_data_type") == "Display Matrix" for data in video.get("side_data_list", ()))
+            or "rotate" in video.get("tags", {})):
+        width, height = _decoded_frame_size(path, media=media)
     from .stereo_layout import dimensions, LAYOUTS
     packed_width, packed_height = dimensions(width, height, stereo_layout)
     if packed_width % 2 or packed_height % 2:
@@ -332,8 +352,7 @@ def _convert_video(input_path,output_path,mode,progress,cancel_path,*,projection
                 interpolator=DoubleRate(vfg_session.generate)
                 progress(dict(event='file_vfg',enabled=True,multiplier=2,output_fps=output_fps))
             decode = media.spawn(
-                [_tool("ffmpeg"), "-v", "error", "-i", str(input_path),
-                 "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                [*_video_input(input_path), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             )

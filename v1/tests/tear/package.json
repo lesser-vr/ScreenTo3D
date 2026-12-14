@@ -1,0 +1,10 @@
+{
+  "name": "screento3d-tear-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test media-geometry.test.mjs"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.3.1"
+  }
+}

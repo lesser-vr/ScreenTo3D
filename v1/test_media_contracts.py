@@ -23,12 +23,14 @@ def probe(ffprobe, path):
                                '-show_streams', '-of', 'json', str(path)]).stdout)['streams']
 
 
-def verify_media(ffmpeg, ffprobe, source, output, frames, codec):
+def verify_media(ffmpeg, ffprobe, source, output, frames, codec, display_size=None):
     original, converted = probe(ffprobe, source), probe(ffprobe, output)
     left = next(row for row in original if row['codec_type'] == 'video')
     right = next(row for row in converted if row['codec_type'] == 'video')
     assert right['codec_name'] == codec
-    assert (right['width'], right['height']) == (left['width'] * 2, left['height'])
+    width, height = display_size or (left['width'], left['height'])
+    assert (right['width'], right['height']) == (width * 2, height)
+    assert not any(item.get('side_data_type') == 'Display Matrix' for item in right.get('side_data_list', []))
     assert int(left['nb_read_frames']) == int(right['nb_read_frames']) == frames
     fps = Fraction(left['avg_frame_rate'])
     assert Fraction(right['avg_frame_rate']) == fps
@@ -61,10 +63,16 @@ def main():
         from uniform_background_tc import generated_media
         uniform=generated_media(ffmpeg,args.output/'source-uniform-background.mp4')
         report['cases'].append(dict(case_id='TC-UBG-CI',passed=True,**uniform))
-        for codec, rate, frames, audio in [('h264', '24', 24, True), ('hevc', '30000/1001', 30, False)]:
-            source = args.output / f'source-{codec}.mp4'
+        for codec, rate, frames, audio, rotation in (
+            ('h264', '24', 24, True, 0),
+            ('hevc', '30000/1001', 30, False, 0),
+            ('h264', '24', 12, True, 90),
+        ):
+            label = f'{codec}-rotated' if rotation else codec
+            source = args.output / f'source-{label}.mp4'
+            width, height = (160, 96) if rotation else (128, 128)
             command = [str(ffmpeg), '-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
-                       f'testsrc2=size=128x128:rate={rate}']
+                       f'testsrc2=size={width}x{height}:rate={rate}']
             if audio:
                 command += ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000']
             command += ['-t', str(frames / float(Fraction(rate))), '-c:v', 'libx264', '-preset', 'ultrafast',
@@ -73,9 +81,15 @@ def main():
                 command += ['-c:a', 'aac', '-shortest']
             command += [str(source)]
             run_tool(command)
+            if rotation:
+                rotated = args.output / f'{label}.mp4'
+                run_tool([str(ffmpeg), '-v', 'error', '-display_rotation:v:0', str(rotation),
+                          '-i', str(source), '-c', 'copy', str(rotated)])
+                source = rotated
             source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
-            for scenario in ('success', 'cancel', 'encoder_failure'):
-                destination = args.output / f'{codec}-{scenario}.mp4'
+            scenarios = ('success',) if rotation else ('success', 'cancel', 'encoder_failure')
+            for scenario in scenarios:
+                destination = args.output / f'{label}-{scenario}.mp4'
                 destination.write_bytes(b'previous output')
                 stale = destination.with_suffix('.mp4.partial.mp4')
                 stale.write_bytes(b'unowned stale artifact')
@@ -116,7 +130,8 @@ def main():
                                                         output_codec=codec, depth_backend=backend)
                     assert scenario == 'success', 'Expected failure was not raised'
                     assert events[-1]['event'] == 'complete' and result['frames'] == frames
-                    details = verify_media(ffmpeg, ffprobe, source, destination, frames, codec)
+                    display_size = (height, width) if rotation else None
+                    details = verify_media(ffmpeg, ffprobe, source, destination, frames, codec, display_size)
                 except (InterruptedError, RuntimeError, OSError) as error:
                     if scenario == 'success': raise
                     if scenario == 'cancel':
@@ -132,7 +147,7 @@ def main():
                 assert not list(args.output.glob(f'.{destination.name}.*.mp4'))
                 assert stale.read_bytes() == b'unowned stale artifact'
                 assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
-                report['cases'].append(dict(codec=codec, scenario=scenario, passed=True, **details))
+                report['cases'].append(dict(codec=codec, scenario=scenario, rotation=rotation, passed=True, **details))
         report['status'] = 'passed'
     finally:
         (args.output / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')

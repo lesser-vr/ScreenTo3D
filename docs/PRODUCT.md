@@ -630,7 +630,8 @@ Other processing controls and codec selections are not persisted by this change.
 Automatic codec selection and batch execution are not introduced.
 
 H.264/HEVC input uses the current FFmpeg path and source frame/cadence/audio policy.
-Full SBS doubles width and Full Top-and-Bottom doubles height. Full-resolution
+File conversion applies video display rotation before choosing depth and stereo
+output dimensions. Full SBS doubles width and Full Top-and-Bottom doubles height. Full-resolution
 eye-4K files require explicit HEVC; Half formats can keep both packed axes within
 the H.264 release limit. Short 4K fixtures establish
 compatibility only. Live overload replacement is not offline frame dropping.
